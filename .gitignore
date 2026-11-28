@@ -1,0 +1,13 @@
+# macOS metadata & AppleDouble files
+.DS_Store
+._*
+
+# Local git-lfs installer archive
+git-lfs-3.8.1/
+
+# Duplicate dataset file
+python_data_3years copy.txt
+
+# Nested repo metadata & unresolved upstream LFS pointer
+new_tep_datasets/.git/
+new_tep_datasets/python_data_1year.csv
