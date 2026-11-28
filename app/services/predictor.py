@@ -9,7 +9,13 @@ import pandas as pd
 import shap
 from xgboost import XGBClassifier
 
-from app.config import DEFAULT_WINDOW_SIZE, FAULT_METADATA, SENSOR_COLS
+from app.config import (
+    DEFAULT_WINDOW_SIZE,
+    FAULT_METADATA,
+    SENSOR_COLS,
+    get_sensor_label,
+    get_sensor_unit,
+)
 from app.services.features import STAT_NAMES, extract_single_window, get_feature_names
 
 DEFAULT_ARTIFACTS_DIR = Path(__file__).resolve().parents[2] / "artifacts"
@@ -29,6 +35,8 @@ class ShapEvidenceDict(TypedDict):
 
     feature: str
     sensor: str
+    label: str
+    unit: str
     stat: str
     shap_value: float
     feature_value: float
@@ -171,6 +179,8 @@ class PredictorService:
                 {
                     "feature": feat_name,
                     "sensor": sensor,
+                    "label": get_sensor_label(sensor),
+                    "unit": get_sensor_unit(sensor),
                     "stat": stat,
                     "shap_value": shap_val,
                     "feature_value": feat_val,

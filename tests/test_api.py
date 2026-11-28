@@ -22,6 +22,7 @@ def _assert_valid_diagnosis_payload(data: dict) -> None:
         "confirmed_alarm_count",
         "priority_alarms",
         "first_triggered_tag",
+        "first_triggered_label",
         "reduction_pct",
         "root_cause",
         "top_causes",
@@ -48,18 +49,24 @@ def _assert_valid_diagnosis_payload(data: dict) -> None:
     assert len(data["shap_evidence"]) == 3
     for ev in data["shap_evidence"]:
         assert ev["sensor"] in SENSOR_COLS
+        assert ev["label"]
+        assert ev["unit"]
         assert ev["impact_direction"] in ("positive", "negative")
 
     assert isinstance(data["causal_links"], list)
     assert len(data["causal_links"]) <= 5
     for link in data["causal_links"]:
         assert link["source"] in SENSOR_COLS
+        assert link["source_label"]
         assert link["target"] in SENSOR_COLS
+        assert link["target_label"]
         assert link["source"] != link["target"]
         assert link["best_lag_steps"] >= 1
         assert 0.0 <= link["strength"] <= 1.0
         assert link["method"] in ("granger+corr", "lag_corr")
         assert link["explanation"]
+        assert link["source_label"] in link["explanation"]
+        assert link["target_label"] in link["explanation"]
 
     assert 3 <= len(data["recommended_actions"]) <= 4
     assert data["latency_ms"] < 100.0, f"Inference latency {data['latency_ms']}ms exceeded 100ms"
@@ -109,6 +116,14 @@ def test_simulate_fault_endpoints(client: TestClient, fault_id: int) -> None:
     assert data["confirmed_alarm_count"] > 0
     assert data["reduction_pct"] > 0.0
     assert data["first_triggered_tag"] is not None
+    assert data["first_triggered_label"]
+    assert data["priority_alarms"][0]["label"]
+    assert data["priority_alarms"][0]["unit"]
+    assert data["shap_evidence"][0]["label"]
+    assert data["shap_evidence"][0]["unit"]
+    if data["causal_links"]:
+        assert data["causal_links"][0]["source_label"]
+        assert data["causal_links"][0]["target_label"]
     assert data["window_size"] == DEFAULT_WINDOW_SIZE
     assert len(data["sensor_trends"]) >= 1
     for series in data["sensor_trends"].values():

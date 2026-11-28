@@ -11,7 +11,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.config import PARQUET_PATH, SENSOR_COLS, TARGET_FAULTS
+from app.config import (
+    PARQUET_PATH,
+    SENSOR_COLS,
+    SENSOR_LABELS,
+    SENSOR_UNITS,
+    TARGET_FAULTS,
+    get_sensor_label,
+)
 from app.services.tep_loader import (
     compute_normal_baseline,
     load_tep_parquet,
@@ -181,3 +188,17 @@ def test_compute_normal_baseline_error_handling(
     # Missing sensor column
     with pytest.raises(KeyError, match="Requested sensor columns missing"):
         compute_normal_baseline(train_df, sensor_cols=["NON_EXISTENT_SENSOR"])
+
+
+def test_sensor_labels_and_units_cover_all_52_sensors() -> None:
+    """Verify SENSOR_LABELS and SENSOR_UNITS cover all 52 SENSOR_COLS with non-empty values."""
+    assert len(SENSOR_COLS) == 52
+    assert set(SENSOR_LABELS.keys()) == set(SENSOR_COLS)
+    assert set(SENSOR_UNITS.keys()) == set(SENSOR_COLS)
+
+    for tag in SENSOR_COLS:
+        assert isinstance(SENSOR_LABELS[tag], str) and SENSOR_LABELS[tag].strip()
+        assert isinstance(SENSOR_UNITS[tag], str) and SENSOR_UNITS[tag].strip()
+        assert get_sensor_label(tag) == SENSOR_LABELS[tag]
+
+    assert get_sensor_label("UNKNOWN_TAG") == "UNKNOWN_TAG"

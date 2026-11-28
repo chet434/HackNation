@@ -14,12 +14,16 @@ import numpy as np
 import pandas as pd
 from statsmodels.tsa.stattools import grangercausalitytests
 
+from app.config import get_sensor_label
+
 
 class CausalLinkDict(TypedDict):
     """Directed causal propagation link from source sensor to target sensor."""
 
     source: str
+    source_label: str
     target: str
+    target_label: str
     best_lag_steps: int
     lag_minutes: int
     correlation: float
@@ -181,17 +185,23 @@ def compute_causal_links(
 
             rounded_corr = round(best_corr, 4)
             lag_minutes = best_lag * step_minutes
+            source_label = get_sensor_label(src)
+            target_label = get_sensor_label(dst)
+            src_display = f"{source_label} ({src})" if source_label != src else src
+            dst_display = f"{target_label} ({dst})" if target_label != dst else dst
             direction_word = "positively" if rounded_corr >= 0 else "negatively"
             p_text = f", Granger p={p_value:.4f}" if p_value is not None else ""
             explanation = (
-                f"{src} leads {dst} by {best_lag} step(s) ({lag_minutes} min), "
+                f"{src_display} leads {dst_display} by {best_lag} step(s) ({lag_minutes} min), "
                 f"{direction_word} correlated (r={rounded_corr:+.2f}{p_text})."
             )
 
             links.append(
                 {
                     "source": src,
+                    "source_label": source_label,
                     "target": dst,
+                    "target_label": target_label,
                     "best_lag_steps": best_lag,
                     "lag_minutes": lag_minutes,
                     "correlation": rounded_corr,

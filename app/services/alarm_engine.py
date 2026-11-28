@@ -11,7 +11,7 @@ from typing import Any, Final, NamedTuple, TypedDict
 import numpy as np
 import pandas as pd
 
-from app.config import ISA_DELAY_STEPS, SENSOR_COLS
+from app.config import ISA_DELAY_STEPS, SENSOR_COLS, get_sensor_label, get_sensor_unit
 
 
 class RawAlarmEvent(NamedTuple):
@@ -70,6 +70,8 @@ class PriorityAlarmDict(TypedDict):
     """Serialized summary of a top-ranked priority alarm for operator display."""
 
     tag: str
+    label: str
+    unit: str
     direction: str
     severity: str
     first_step: int
@@ -461,6 +463,8 @@ def consolidate_alarm_flood(
     priority_alarms: list[PriorityAlarmDict] = [
         {
             "tag": ep.tag,
+            "label": get_sensor_label(ep.tag),
+            "unit": get_sensor_unit(ep.tag),
             "direction": ep.direction,
             "severity": ep.severity,
             "first_step": ep.first_step,

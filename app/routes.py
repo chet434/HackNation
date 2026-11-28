@@ -6,7 +6,13 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request, status
 import numpy as np
 import pandas as pd
 
-from app.config import DEFAULT_WINDOW_SIZE, FAULT_METADATA, SENSOR_COLS, TARGET_FAULTS
+from app.config import (
+    DEFAULT_WINDOW_SIZE,
+    FAULT_METADATA,
+    SENSOR_COLS,
+    TARGET_FAULTS,
+    get_sensor_label,
+)
 from app.schemas import (
     AnalyzeRequest,
     AnalyzeResponse,
@@ -54,6 +60,7 @@ def _run_full_analysis(
     playbook = get_playbook(fault_id)
 
     first_tag = alarm_report["first_triggered_tag"]
+    first_triggered_label = get_sensor_label(first_tag) if first_tag else None
     candidate_sensors = (
         ([first_tag] if first_tag else [])
         + [alarm["tag"] for alarm in alarm_report["priority_alarms"]]
@@ -72,6 +79,7 @@ def _run_full_analysis(
         "confirmed_alarm_count": alarm_report["confirmed_alarm_count"],
         "priority_alarms": alarm_report["priority_alarms"],
         "first_triggered_tag": first_tag,
+        "first_triggered_label": first_triggered_label,
         "reduction_pct": alarm_report["reduction_pct"],
         "root_cause": {
             "fault_id": fault_id,
