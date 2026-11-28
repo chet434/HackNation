@@ -77,6 +77,20 @@ class ShapEvidenceItem(BaseModel):
     impact_direction: Literal["positive", "negative"]
 
 
+class CausalLink(BaseModel):
+    """Directed lagged causal propagation link between process variables."""
+
+    source: str
+    target: str
+    best_lag_steps: int
+    lag_minutes: int
+    correlation: float
+    p_value: float | None = None
+    strength: float = Field(..., ge=0.0, le=1.0)
+    method: Literal["granger+corr", "lag_corr"]
+    explanation: str
+
+
 class AnalyzeRequest(BaseModel):
     """Request body wrapper accepting a 20+ row sensor observation window."""
 
@@ -103,7 +117,7 @@ class AnalyzeRequest(BaseModel):
 
 
 class AnalyzeResponse(BaseModel):
-    """Unified alarm consolidation, ML diagnosis, SHAP evidence, and playbook response."""
+    """Unified alarm consolidation, ML diagnosis, SHAP evidence, causal links, and playbook response."""
 
     raw_alarm_count: int
     confirmed_alarm_count: int
@@ -113,6 +127,7 @@ class AnalyzeResponse(BaseModel):
     root_cause: RootCauseSummary
     top_causes: list[TopCauseItem]
     shap_evidence: list[ShapEvidenceItem]
+    causal_links: list[CausalLink] = Field(default_factory=list)
     recommended_actions: list[str]
     latency_ms: float
 

@@ -17,6 +17,7 @@ from app.schemas import (
     SimulateResponse,
 )
 from app.services.alarm_engine import consolidate_alarm_flood
+from app.services.causality import compute_causal_links
 from app.services.playbooks import get_playbook
 from app.services.predictor import PredictorService
 
@@ -52,13 +53,25 @@ def _run_full_analysis(
     fault_meta = FAULT_METADATA[fault_id]
     playbook = get_playbook(fault_id)
 
+    first_tag = alarm_report["first_triggered_tag"]
+    candidate_sensors = (
+        ([first_tag] if first_tag else [])
+        + [alarm["tag"] for alarm in alarm_report["priority_alarms"]]
+        + [ev["sensor"] for ev in prediction["shap_evidence"]]
+    )
+    causal_links = compute_causal_links(
+        window_df=window_df,
+        candidate_sensors=candidate_sensors,
+        max_links=5,
+    )
+
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
     return {
         "raw_alarm_count": alarm_report["raw_alarm_count"],
         "confirmed_alarm_count": alarm_report["confirmed_alarm_count"],
         "priority_alarms": alarm_report["priority_alarms"],
-        "first_triggered_tag": alarm_report["first_triggered_tag"],
+        "first_triggered_tag": first_tag,
         "reduction_pct": alarm_report["reduction_pct"],
         "root_cause": {
             "fault_id": fault_id,
@@ -70,6 +83,7 @@ def _run_full_analysis(
         },
         "top_causes": prediction["top_causes"],
         "shap_evidence": prediction["shap_evidence"],
+        "causal_links": causal_links,
         "recommended_actions": playbook["recommended_actions"],
         "latency_ms": latency_ms,
     }

@@ -26,6 +26,7 @@ def _assert_valid_diagnosis_payload(data: dict) -> None:
         "root_cause",
         "top_causes",
         "shap_evidence",
+        "causal_links",
         "recommended_actions",
         "latency_ms",
     }
@@ -48,6 +49,17 @@ def _assert_valid_diagnosis_payload(data: dict) -> None:
     for ev in data["shap_evidence"]:
         assert ev["sensor"] in SENSOR_COLS
         assert ev["impact_direction"] in ("positive", "negative")
+
+    assert isinstance(data["causal_links"], list)
+    assert len(data["causal_links"]) <= 5
+    for link in data["causal_links"]:
+        assert link["source"] in SENSOR_COLS
+        assert link["target"] in SENSOR_COLS
+        assert link["source"] != link["target"]
+        assert link["best_lag_steps"] >= 1
+        assert 0.0 <= link["strength"] <= 1.0
+        assert link["method"] in ("granger+corr", "lag_corr")
+        assert link["explanation"]
 
     assert 3 <= len(data["recommended_actions"]) <= 4
     assert data["latency_ms"] < 100.0, f"Inference latency {data['latency_ms']}ms exceeded 100ms"
