@@ -11,3 +11,14 @@ python_data_3years copy.txt
 # Nested repo metadata & unresolved upstream LFS pointer
 new_tep_datasets/.git/
 new_tep_datasets/python_data_1year.csv
+
+# Large datasets & generated artifacts
+*.txt
+!requirements.txt
+*.parquet
+data/processed/
+artifacts/
+
+# Environment & cache
+.venv/
+__pycache__/

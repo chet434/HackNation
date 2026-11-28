@@ -1,0 +1,12 @@
+pandas
+pyarrow
+numpy
+scikit-learn
+xgboost
+shap
+statsmodels
+fastapi
+uvicorn[standard]
+pydantic
+joblib
+pytest
