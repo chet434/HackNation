@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import pandas as pd
@@ -26,15 +27,35 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         fault_status = int(ep_df["STATUS"].iloc[0])
         test_episodes_by_fault[fault_status].append(ep_df.reset_index(drop=True))
 
+    # Precompute up to 100 contiguous preceding STATUS == 0 rows for each test fault episode
+    test_ep_ids = set(int(ep_id) for ep_id in test_df["episode_id"].unique())
+    natural_normal_prefix_by_ep_id: dict[int, pd.DataFrame] = {}
+    prev_ep_df: pd.DataFrame | None = None
+    for ep_id_val, full_ep_df in df.groupby("episode_id", sort=True):
+        ep_int = int(ep_id_val)
+        ep_status = int(full_ep_df["STATUS"].iloc[0])
+        if (
+            ep_int in test_ep_ids
+            and ep_status != 0
+            and prev_ep_df is not None
+            and int(prev_ep_df["STATUS"].iloc[0]) == 0
+        ):
+            natural_normal_prefix_by_ep_id[ep_int] = prev_ep_df.iloc[-100:].reset_index(drop=True)
+        prev_ep_df = full_ep_df
+
     app.state.predictor = predictor
     app.state.test_df = test_df
     app.state.test_episodes_by_fault = dict(test_episodes_by_fault)
+    app.state.natural_normal_prefix_by_ep_id = natural_normal_prefix_by_ep_id
+    if not getattr(app.state, "feedback_log_path", None):
+        app.state.feedback_log_path = Path("data/feedback.jsonl")
 
     yield
 
     app.state.predictor = None
     app.state.test_df = None
     app.state.test_episodes_by_fault = {}
+    app.state.natural_normal_prefix_by_ep_id = {}
 
 
 def create_app() -> FastAPI:

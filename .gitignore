@@ -17,6 +17,7 @@ new_tep_datasets/python_data_1year.csv
 !requirements.txt
 *.parquet
 data/processed/
+data/feedback.jsonl
 artifacts/
 
 # Environment & cache

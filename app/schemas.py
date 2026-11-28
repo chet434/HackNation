@@ -3,7 +3,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.config import DEFAULT_WINDOW_SIZE, SENSOR_COLS
+from app.config import DEFAULT_WINDOW_SIZE, FAULT_METADATA, SENSOR_COLS
 
 
 class HealthResponse(BaseModel):
@@ -152,6 +152,23 @@ class SimulateRequest(BaseModel):
         le=500,
         description="Sliding window length (minimum 20)",
     )
+    episode_index: int = Field(
+        default=0,
+        ge=0,
+        description="Index of the unseen test episode to replay",
+    )
+    pre_fault_steps: int = Field(
+        default=0,
+        ge=0,
+        le=100,
+        description="Optional Normal (STATUS=0) rows prepended before fault onset",
+    )
+    smooth_steps: int = Field(
+        default=1,
+        ge=1,
+        le=5,
+        description="Consecutive steps to average probabilities for smooth live replay",
+    )
 
 
 class SimulateResponse(AnalyzeResponse):
@@ -162,4 +179,61 @@ class SimulateResponse(AnalyzeResponse):
     step_index: int
     window_size: int
     episode_total_steps: int
+    available_episodes: int
+    fault_onset_step: int | None = None
+    in_fault_regime: bool = True
+    alarm_trend: list[int] = Field(
+        default_factory=list,
+        description="Raw threshold breach count at each step in the window",
+    )
+    onset_offset_in_window: int | None = Field(
+        default=None,
+        description="0-based index within the window where fault onset occurs, if visible",
+    )
     sensor_trends: dict[str, list[float]]
+
+
+class FeedbackRequest(BaseModel):
+    """Operator confirmation or rejection feedback payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fault_id: int
+    episode_id: int | None = None
+    step_index: int | None = Field(default=None, ge=0)
+    action: Literal["confirm", "reject"]
+    corrected_fault_id: int | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_fault_ids(self) -> "FeedbackRequest":
+        """Ensure fault_id and optional corrected_fault_id exist in FAULT_METADATA."""
+        if self.fault_id not in FAULT_METADATA:
+            raise ValueError(
+                f"Unsupported fault_id: {self.fault_id}. Supported: {sorted(FAULT_METADATA)}"
+            )
+        if self.corrected_fault_id is not None and self.corrected_fault_id not in FAULT_METADATA:
+            raise ValueError(
+                f"Unsupported corrected_fault_id: {self.corrected_fault_id}. "
+                f"Supported: {sorted(FAULT_METADATA)}"
+            )
+        return self
+
+
+class FeedbackResponse(BaseModel):
+    """Response model for POST /api/v1/feedback."""
+
+    status: Literal["recorded"]
+    timestamp: str
+    total_feedback_count: int
+    confirmed_count: int
+    rejected_count: int
+
+
+class FeedbackSummaryResponse(BaseModel):
+    """Response model for GET /api/v1/feedback/summary."""
+
+    total_feedback_count: int
+    confirmed_count: int
+    rejected_count: int
+    recent_entries: list[dict[str, object]]

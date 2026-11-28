@@ -146,6 +146,84 @@ def test_simulate_with_query_and_body_options(client: TestClient) -> None:
     assert res_404.status_code == 404
 
 
+def test_simulate_normal_to_fault_transition_replay(client: TestClient) -> None:
+    """Verify pre_fault_steps prepends Normal data and transitions into Fault 6 at onset."""
+    # Pre-fault Normal phase: step_index=0, window_size=20 -> window [0:20] before onset=20
+    res_pre = client.post(
+        "/api/v1/simulate/6?pre_fault_steps=20&step_index=0&window_size=20"
+    )
+    assert res_pre.status_code == 200
+    pre_data = res_pre.json()
+    _assert_valid_diagnosis_payload(pre_data)
+    assert pre_data["in_fault_regime"] is False
+    assert pre_data["fault_onset_step"] == 20
+    assert pre_data["onset_offset_in_window"] is None
+    assert pre_data["root_cause"]["fault_id"] == 0
+    assert len(pre_data["alarm_trend"]) == 20
+    assert max(pre_data["alarm_trend"]) <= 1
+
+    # Straddling onset phase: step_index=10, window_size=20 -> window [10:30], onset at index 10
+    res_mid = client.post(
+        "/api/v1/simulate/6?pre_fault_steps=20&step_index=10&window_size=20"
+    )
+    assert res_mid.status_code == 200
+    mid_data = res_mid.json()
+    _assert_valid_diagnosis_payload(mid_data)
+    assert mid_data["in_fault_regime"] is True
+    assert mid_data["fault_onset_step"] == 20
+    assert mid_data["onset_offset_in_window"] == 10
+    assert len(mid_data["alarm_trend"]) == 20
+    # Pre-onset steps [0..9] are quiet; post-onset steps [10..19] spike
+    assert sum(mid_data["alarm_trend"][:10]) <= 2
+    assert max(mid_data["alarm_trend"][10:]) > 0
+
+    # Fault regime phase: step_index=20, window_size=20 -> window [20:40] after onset=20
+    res_fault = client.post(
+        "/api/v1/simulate/6?pre_fault_steps=20&step_index=20&window_size=20"
+    )
+    assert res_fault.status_code == 200
+    fault_data = res_fault.json()
+    _assert_valid_diagnosis_payload(fault_data)
+    assert fault_data["in_fault_regime"] is True
+    assert fault_data["fault_onset_step"] == 20
+    assert fault_data["onset_offset_in_window"] == 0
+    assert fault_data["root_cause"]["fault_id"] == 6
+    assert fault_data["episode_total_steps"] == pre_data["episode_total_steps"]
+    assert len(fault_data["alarm_trend"]) == 20
+    assert max(fault_data["alarm_trend"]) > 0
+
+
+def test_simulate_smooth_steps_probability_averaging(client: TestClient) -> None:
+    """Verify smooth_steps=3 returns 200 with valid probabilities and latency < 100ms."""
+    res = client.post(
+        "/api/v1/simulate/6?pre_fault_steps=20&step_index=22&window_size=20&smooth_steps=3"
+    )
+    assert res.status_code == 200
+    data = res.json()
+    _assert_valid_diagnosis_payload(data)
+    assert data["root_cause"]["fault_id"] == 6
+    assert 0.0 <= data["root_cause"]["confidence"] <= 1.0
+    total_top_prob = sum(c["probability"] for c in data["top_causes"])
+    assert 0.0 <= total_top_prob <= 1.0005
+    assert data["latency_ms"] < 100.0
+
+
+def test_simulate_episode_index_selection_and_bounds(client: TestClient) -> None:
+    """Verify episode_index selects distinct test episodes and rejects out-of-range index."""
+    res_ep0 = client.post("/api/v1/simulate/6?episode_index=0")
+    assert res_ep0.status_code == 200
+    ep0_data = res_ep0.json()
+    assert ep0_data["available_episodes"] >= 2
+
+    res_ep1 = client.post("/api/v1/simulate/6?episode_index=1")
+    assert res_ep1.status_code == 200
+    ep1_data = res_ep1.json()
+    assert ep1_data["episode_id"] != ep0_data["episode_id"]
+
+    res_oob = client.post("/api/v1/simulate/6?episode_index=999")
+    assert res_oob.status_code == 422
+
+
 def test_analyze_endpoint_wrapped_and_raw_list(client: TestClient) -> None:
     """Verify POST /api/v1/analyze supports both {'window': [...]} and raw list payloads."""
     ep_df = app.state.test_episodes_by_fault[6][0]
@@ -177,3 +255,92 @@ def test_analyze_validation_errors(client: TestClient) -> None:
     incomplete_rows = ep_df.iloc[:20][SENSOR_COLS[:-1]].astype(float).to_dict(orient="records")
     res_incomplete = client.post("/api/v1/analyze", json={"window": incomplete_rows})
     assert res_incomplete.status_code == 422
+
+
+def test_feedback_endpoints_and_validation(
+    client: TestClient,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify POST /api/v1/feedback and GET /api/v1/feedback/summary using tmp_path."""
+    tmp_log = tmp_path / "feedback.jsonl"
+    monkeypatch.setattr(app.state, "feedback_log_path", tmp_log)
+
+    # Empty summary before any entries exist
+    res_empty = client.get("/api/v1/feedback/summary")
+    assert res_empty.status_code == 200
+    assert res_empty.json() == {
+        "total_feedback_count": 0,
+        "confirmed_count": 0,
+        "rejected_count": 0,
+        "recent_entries": [],
+    }
+
+    # 1. Confirm diagnosis
+    res_confirm = client.post(
+        "/api/v1/feedback",
+        json={
+            "fault_id": 6,
+            "episode_id": 184,
+            "step_index": 20,
+            "action": "confirm",
+            "notes": "Verified Stream 1 flow drop and valve saturation.",
+        },
+    )
+    assert res_confirm.status_code == 201
+    confirm_data = res_confirm.json()
+    assert confirm_data["status"] == "recorded"
+    assert confirm_data["timestamp"]
+    assert confirm_data["total_feedback_count"] == 1
+    assert confirm_data["confirmed_count"] == 1
+    assert confirm_data["rejected_count"] == 0
+
+    # 2. Reject diagnosis with corrected_fault_id
+    res_reject = client.post(
+        "/api/v1/feedback",
+        json={
+            "fault_id": 8,
+            "episode_id": 184,
+            "step_index": 10,
+            "action": "reject",
+            "corrected_fault_id": 6,
+            "notes": "Early onset window was actually Fault 6.",
+        },
+    )
+    assert res_reject.status_code == 201
+    reject_data = res_reject.json()
+    assert reject_data["status"] == "recorded"
+    assert reject_data["total_feedback_count"] == 2
+    assert reject_data["confirmed_count"] == 1
+    assert reject_data["rejected_count"] == 1
+
+    # 3. Invalid fault_id and corrected_fault_id rejected with 422
+    res_bad_fault = client.post(
+        "/api/v1/feedback",
+        json={"fault_id": 999, "action": "confirm"},
+    )
+    assert res_bad_fault.status_code == 422
+
+    res_bad_corr = client.post(
+        "/api/v1/feedback",
+        json={"fault_id": 6, "action": "reject", "corrected_fault_id": 999},
+    )
+    assert res_bad_corr.status_code == 422
+
+    # 4. Summary reflects accurate counts and recent entries
+    res_summary = client.get("/api/v1/feedback/summary")
+    assert res_summary.status_code == 200
+    summary_data = res_summary.json()
+    assert summary_data["total_feedback_count"] == 2
+    assert summary_data["confirmed_count"] == 1
+    assert summary_data["rejected_count"] == 1
+    assert len(summary_data["recent_entries"]) == 2
+    assert summary_data["recent_entries"][0]["fault_name"] == "A Feed Loss"
+    assert summary_data["recent_entries"][1]["corrected_fault_id"] == 6
+
+
+def test_cors_headers_on_health(client: TestClient) -> None:
+    """Verify CORS headers are returned when Origin is provided."""
+    res = client.get("/api/v1/health", headers={"Origin": "http://localhost:8501"})
+    assert res.status_code == 200
+    assert "access-control-allow-origin" in res.headers
